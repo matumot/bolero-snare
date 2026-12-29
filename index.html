@@ -79,10 +79,10 @@ header small{color:var(--muted);font-size:.78rem}
 
 /* options */
 .opts{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;flex-direction:column;gap:6px;font-size:.88rem}
-.opt{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.opt{display:flex;align-items:center;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}
 .opt label{display:flex;align-items:center;gap:8px}
-.opt select{font:inherit;font-family:var(--font-num);padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
-.opt input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
+.opt select{margin-left:auto;font:inherit;font-family:var(--font-num);padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+.opt input[type=checkbox]{flex:none;width:20px;height:20px;accent-color:var(--accent)}
 details{font-size:.78rem;color:var(--muted);line-height:1.5}
 details summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px}
 details summary::-webkit-details-marker{display:none}
@@ -120,9 +120,9 @@ details p{margin:4px 0 0}
       <div class="name">TEMPO</div>
       <div class="kwrap">
         <svg viewBox="0 0 100 100"><path class="track" d="M 17.5 82.5 A 46 46 0 1 1 82.5 82.5"/><path class="fill" id="fTempo" d="M 17.5 82.5 A 46 46 0 1 1 82.5 82.5"/></svg>
-        <div class="knob" id="kTempo" role="slider" tabindex="0" aria-label="テンポ" aria-valuemin="40" aria-valuemax="120" aria-valuenow="72"><div class="ptr"></div><span class="lo">遅</span><span class="hi">速</span></div>
+        <div class="knob" id="kTempo" role="slider" tabindex="0" aria-label="テンポ" aria-valuemin="40" aria-valuemax="120" aria-valuenow="64"><div class="ptr"></div><span class="lo">遅</span><span class="hi">速</span></div>
       </div>
-      <div class="val"><span id="vTempo">72</span><small>BPM</small></div>
+      <div class="val"><span id="vTempo">64</span><small>BPM</small></div>
       <div class="steps"><button id="tDn" type="button" aria-label="テンポを1下げる">−</button><button id="tUp" type="button" aria-label="テンポを1上げる">＋</button></div>
     </div>
     <div class="kcard">
@@ -152,12 +152,12 @@ details p{margin:4px 0 0}
     <div class="opt">
       <label><input type="checkbox" id="optCresc"> 自動クレッシェンド（pp → ff）</label>
       <select id="crescMin" aria-label="クレッシェンドの長さ">
-        <option value="10">10分</option><option value="12">12分</option><option value="15" selected>15分</option><option value="17">17分</option>
+        <option value="auto" id="crescAuto" selected>テンポに合わせる</option><option value="10">10分</option><option value="12">12分</option><option value="15">15分</option><option value="16">16分</option><option value="17">17分</option>
       </select>
     </div>
     <details>
       <summary>使い方・鳴らないとき</summary>
-      <p>ノブは実物のつまみと同じように、指でなぞって回します（時計回りで増）。±ボタンで細かく調整できます。TONEは左が乾いた音、右が太い音で、停止中に回すと試し打ちが鳴ります。原曲の指定は ♩=72。iPhoneで鳴らないときは、サイドの音量ボタンで音量を上げてください。再生中は画面を消灯しません。</p>
+      <p>ノブは実物のつまみと同じように、指でなぞって回します（時計回りで増）。±ボタンで細かく調整できます。TONEは左が乾いた音、右が太い音で、停止中に回すと試し打ちが鳴ります。原曲の指定は ♩=72。自動クレッシェンドの「テンポに合わせる」は、全曲（340小節）の終わりで ff になります。iPhoneで鳴らないときは、サイドの音量ボタンで音量を上げてください。再生中は画面を消灯しません。</p>
     </details>
   </section>
 </div>
@@ -184,6 +184,7 @@ details p{margin:4px 0 0}
   ];
   const notes = barA.concat(barB);
   const CYCLE = 6; // beats
+  const PIECE_BEATS = 340*3; // the whole piece: 340 bars of 3/4
 
   // ---- draw pattern strip (18 columns per bar = 6 sixteenth-triplet slots per beat) ----
   const cells = {A:[], B:[]};
@@ -203,9 +204,9 @@ details p{margin:4px 0 0}
   const allCells = cells.A.concat(cells.B);
 
   // ---- state ----
-  let tempo = 72, vol = 70, tone = 40;
+  let tempo = 64, vol = 70, tone = 40;
   try {
-    tempo = +localStorage.getItem('bs.tempo') || 72;
+    tempo = +localStorage.getItem('bs.tempo') || 64;
     vol = localStorage.getItem('bs.vol')!==null ? +localStorage.getItem('bs.vol') : 70;
     tone = localStorage.getItem('bs.tone')!==null ? +localStorage.getItem('bs.tone') : 40;
   } catch(e){}
@@ -274,14 +275,14 @@ details p{margin:4px 0 0}
   }
 
   // ---- scheduler ----
-  let running=false, startTime=0, nextIdx=0, nextCycleStart=0, timer=null, countIn=0, lastT=null;
+  let running=false, startTime=0, nextIdx=0, nextCycleStart=0, timer=null, countIn=0, lastT=null, cycles=0, nowBeat=0;
   const LOOKAHEAD=0.12, INTERVAL=25;
-  const flashQueue=[]; // {time, cellPos}
+  const flashQueue=[]; // {time, pos, beat}
   function beatSec(){ return 60/tempo; }
-  function crescGain(elapsed){
+  // "auto" follows the beats actually played, so a tempo change mid-run causes no jump in volume
+  function crescGain(elapsed, beat){
     if (!optCresc.checked) return 1;
-    const dur = +crescMin.value*60;
-    const x = Math.min(1, elapsed/dur);
+    const x = Math.min(1, crescMin.value==='auto' ? beat/PIECE_BEATS : elapsed/(+crescMin.value*60));
     return 0.12 + 0.88*x*x;   // pp -> ff, perceptually ramping
   }
   function schedule(){
@@ -301,10 +302,11 @@ details p{margin:4px 0 0}
         : lastT===null ? nextCycleStart
         : lastT + (n[0]-notes[nextIdx-1][0])*beatSec();
       if (t > horizon) break;
-      snare(t, n[1], crescGain(t-startTime));
-      flashQueue.push({time:t, pos:n[0]});
+      const beat = cycles*CYCLE + n[0];
+      snare(t, n[1], crescGain(t-startTime, beat));
+      flashQueue.push({time:t, pos:n[0], beat});
       lastT = t; nextIdx++;
-      if (nextIdx>=notes.length) nextIdx=0;
+      if (nextIdx>=notes.length){ nextIdx=0; cycles++; }
     }
   }
   function tick(){
@@ -312,14 +314,14 @@ details p{margin:4px 0 0}
     schedule();
     const now=ac.currentTime;
     while (flashQueue.length && flashQueue[0].time<=now){
-      const f=flashQueue.shift();
+      const f=flashQueue.shift(); nowBeat=f.beat;
       allCells.forEach(c=>c.el.classList.toggle('on', c.has && Math.abs(c.pos-f.pos)<1e-6));
       const bar = f.pos<3 ? 1 : 2, beat = Math.floor(f.pos%3)+1;
       posLbl.textContent = `${bar}小節目 ${beat}拍`;
       lblA.classList.toggle('cur', bar===1); lblB.classList.toggle('cur', bar===2);
     }
     const e=Math.max(0,now-startTime); elapsed.textContent=fmt(e);
-    if (optCresc.checked) elapsed.textContent += `  ·  ${dyn(crescGain(e))}`;
+    if (optCresc.checked) elapsed.textContent += `  ·  ${dyn(crescGain(e, nowBeat))}`;
   }
   function fmt(s){ s=Math.floor(s); return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
   function dyn(g){ return g<.2?'pp':g<.33?'p':g<.5?'mp':g<.7?'mf':g<.9?'f':'ff'; }
@@ -330,7 +332,7 @@ details p{margin:4px 0 0}
     ensureAudio();
     if (ac.state!=='running'){ try{ await ac.resume(); }catch(e){} }
     if (ac.state!=='running'){ posLbl.textContent='音声を開始できません。もう一度タップしてください'; return; }
-    running=true; nextIdx=0; lastT=null; flashQueue.length=0;
+    running=true; nextIdx=0; lastT=null; cycles=0; nowBeat=0; flashQueue.length=0;
     countIn = optCount.checked ? 3 : 0;
     nextCycleStart = ac.currentTime + 0.1;
     startTime = nextCycleStart + (optCount.checked ? 3*beatSec() : 0);
@@ -384,7 +386,7 @@ details p{margin:4px 0 0}
     render(); return render;
   }
   function applyVol(){ if (master) master.gain.value = Math.pow(vol/100, 1.6); }
-  function setTempo(v){ tempo=v; vTempo.textContent=v; try{localStorage.setItem('bs.tempo',v);}catch(e){} }
+  function setTempo(v){ tempo=v; vTempo.textContent=v; crescAuto.textContent=`テンポに合わせる（約${Math.round(PIECE_BEATS/v)}分）`; try{localStorage.setItem('bs.tempo',v);}catch(e){} }
   function setVol(v){ vol=v; vVol.textContent=v; applyVol(); try{localStorage.setItem('bs.vol',v);}catch(e){} }
   function toneWord(v){ return v<20?'タイト':v<40?'ドライ':v<60?'標準':v<80?'ウェット':'ディープ'; }
   function setTone(v){ tone=v; vTone.textContent=v; vToneWord.textContent=toneWord(v); try{localStorage.setItem('bs.tone',v);}catch(e){} }
